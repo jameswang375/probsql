@@ -6,6 +6,7 @@ from probsql.parser import parse_read_query
 from probsql.rewriter import rewrite
 from probsql.models.base import ModelFactory
 from probsql.dialect import ProbSQL
+from probsql.for_shell import unwrap
 
 
 class Engine:
@@ -16,6 +17,6 @@ class Engine:
         self.model_factory = model_factory  # creates a fresh model per prediction
 
     def query(self, sql: str) -> pl.DataFrame:
-        ast = parse_read_query(sql, self.dialect)
+        ast = unwrap(parse_read_query(sql, self.dialect))
         ast = rewrite(ast, self.con, self.model_factory)
         return self.con.sql(ast.sql(dialect=self.dialect)).pl()

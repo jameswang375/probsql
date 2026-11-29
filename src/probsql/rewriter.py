@@ -11,16 +11,20 @@ from probsql.context import choose_columns, fit_plan, split_rows
 from numpy.typing import NDArray
 from probsql.models.base import ModelFactory
 from probsql.planner import Group, Plan
+from probsql.result import Error, Ok, Result
+from probsql.for_shell import unwrap
 
 _RID = "_psql_rid"
 
-def _probability(grid: NDArray, levels: NDArray, threshold: float, asks_below: bool) -> NDArray:
+def _probability(grid: NDArray, levels: NDArray, threshold: float, asks_below: bool) -> Result[NDArray]:
     """Prob here means probability above a certain quantity. 
     So return prob as is if you want probability above a certain value, otherwise return the remaining probability (1 - prob), 
     which would be the probability below a certain value."""
 
     prob = constructs.prob_exceeds(grid, levels, threshold)
-    return 1.0 - prob if asks_below else prob
+    if isinstance(prob, Error):
+        return prob
+    return Ok(1.0 - prob.value if asks_below else prob.value)
 
 _CONSTRUCT_LOGIC = {
     "PSQL_PREDICT": lambda grid, levels, args: constructs.predict(grid, levels),
@@ -43,9 +47,9 @@ def _is_base_table(con: duckdb.DuckDBPyConnection, name: str) -> bool:
 def compute_grid(con: duckdb.DuckDBPyConnection, table_name: str, column_name: str, model_factory: ModelFactory) -> tuple[np.ndarray, NDArray, np.ndarray]:
     """Run the model on every row. Returns (rowids, quantile grid, levels)."""
     df = con.sql(f"SELECT rowid AS {_RID}, * FROM {_quote(table_name)}").pl()
-    target, features = choose_columns(df.columns, column_name, table_name, _RID)
+    target, features= unwrap(choose_columns(df.columns, column_name, table_name, _RID))
     X, y = df.select(features), df[target]
-    known, missing = split_rows(y, target)
+    known, missing = unwrap(split_rows(y, target))
 
     # The model side uses pandas, so convert once here.
     X_model, y_model = X.to_pandas(), y.to_pandas()
@@ -59,7 +63,7 @@ def compute_grid(con: duckdb.DuckDBPyConnection, table_name: str, column_name: s
     grid = np.vstack([rows[i] for i in range(len(df))])
     return df[_RID].to_numpy(), grid, model.levels
 
-def _reduce(node: exp.Anonymous, grid: NDArray, levels: NDArray) -> NDArray:
+def _reduce(node: exp.Anonymous, grid: NDArray, levels: NDArray) -> Result[NDArray]:
     name = node.name.upper()
     if name == "PSQL_PROBABILITY":
         _, number, asks_below = _split(node.expressions[0])
@@ -72,15 +76,15 @@ def _result_table(i: int) -> str:
     """Name of the results table for the i-th target column."""
     return f"_psql_pred_{i}"
 
-def reduce_calls(group: Group, grid: NDArray, levels: NDArray) -> tuple[dict[str, NDArray], list[str]]:
+def reduce_calls(group: Group, grid: NDArray, levels: NDArray) -> Result[tuple[dict[str, NDArray], list[str]]]:
     """Compute the result columns for one group of PSQL_* calls.
 
-    Takes the model's grid for one target column and returns two things:
+    Takes the model's grid for one target column and returns Ok((columns, names)):
     columns: the computed values, named v0, v1, ... with one number per row.
     names: for each call in group.nodes, the name of the column it reads.
 
     If the same call appears twice, it is computed once and both share a column,
-    so names can repeat.
+    so names can repeat. Returns an Error if any call cannot be computed.
     """
     columns = {}
     slots = {}
@@ -89,44 +93,60 @@ def reduce_calls(group: Group, grid: NDArray, levels: NDArray) -> tuple[dict[str
     for node in group.nodes:
         key = node.sql().upper()
         if key not in slots:
+            reduced = _reduce(node, grid, levels)
+            if isinstance(reduced, Error):
+                return reduced
             slots[key] = f"v{len(slots)}"
-            columns[slots[key]] = _reduce(node, grid, levels)
+            columns[slots[key]] = reduced.value
         names.append(slots[key])
-
-    return columns, names
+    return Ok((columns, names))
 
 def apply(ast: exp.Expression, work: Plan, names_per_group: list[list[str]]) -> exp.Expression:
-    """Edit ast so each PSQL_* call reads its column from a joined results table.
+    """Return a new tree where each PSQL_* call reads its column from a joined
+    results table. The input tree is not modified.
 
     names_per_group[i] is the list of column names for work.groups[i].nodes.
-    Edits ast in place and returns it. The nodes in work belong to this ast, so
-    the caller must pass the same tree it gave to plan().
+    Calls are matched by their SQL text, so identical calls share a column.
     """
+    replacements = {}
     for i, (group, names) in enumerate(zip(work.groups, names_per_group)):
+        for node, column in zip(group.nodes, names):
+            replacements[node.sql().upper()] = exp.column(column, table=_result_table(i))
+
+    def swap(node: exp.Expression) -> exp.Expression:
+        if isinstance(node, exp.Anonymous):
+            replacement = replacements.get(node.sql().upper())
+            return replacement.copy() if replacement is not None else node
+        return node
+
+    new_ast = ast.transform(swap)
+    for i in range(len(work.groups)):
         table_name = _result_table(i)
         join_condition = exp.column("rowid", table=work.alias).eq(
             exp.column("rid", table=table_name)
         )
-        ast.join(exp.to_table(table_name), on=join_condition, join_type="left", copy=False)
-        for node, column in zip(group.nodes, names):
-            node.replace(exp.column(column, table=table_name))
-    return ast
+        # Technically we are mutating here, which goes against it being a pure function,
+        # but since a copy is made with .transform, 
+        # input is never changed, the function is deterministic, and nothing is visible to callers.
+        new_ast.join(
+            exp.to_table(table_name), on=join_condition, join_type="left", copy=False
+        )
+    return new_ast
 
 def rewrite(ast: exp.Expression, con: duckdb.DuckDBPyConnection, model_factory: ModelFactory) -> exp.Expression:
     """Return a copy of ast with each PSQL_* call replaced by a column from a
     registered table of results, joined back on rowid. The model runs once per
     target column."""
-    ast = ast.copy()
-    if not find_constructs(ast):
+    if not unwrap(find_constructs(ast)):
         return ast
 
     name = source_table_name(ast)
-    work = plan(ast, name is not None and _is_base_table(con, name))
+    work = unwrap(plan(ast, name is not None and _is_base_table(con, name)))
 
     names_per_group = []
     for i, group in enumerate(work.groups):
         rids, grid, levels = compute_grid(con, work.table, group.column, model_factory)
-        columns, names = reduce_calls(group, grid, levels)
+        columns, names = unwrap(reduce_calls(group, grid, levels))
         con.register(_result_table(i), pl.DataFrame({"rid": rids, **columns}))
         names_per_group.append(names)
 

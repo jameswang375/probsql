@@ -1,8 +1,10 @@
 from dataclasses import dataclass
+
 from sqlglot import exp
+
 from probsql.constructs import REGISTRY
 from probsql.parser import find_constructs
-from typing import NoReturn
+from probsql.result import Error, ErrorKind, Ok, Result
 
 @dataclass(frozen=True)
 class Group:
@@ -15,8 +17,8 @@ class Plan:
     alias: str      # the name the query uses for it
     groups: tuple[Group, ...]   # one Group per target column; the model runs once per group
 
-def _unsupported(something: str) -> NoReturn:
-    raise ValueError(f"{something} is not supported yet")
+def _unsupported(something: str) -> Error:
+    return Error(ErrorKind.UNSUPPORTED, f"{something} is not supported yet.")
 
 def _target(node: exp.Anonymous) -> exp.Expression:
     if node.name.upper() == "PSQL_PROBABILITY":
@@ -71,29 +73,29 @@ def source_table_name(ast: exp.Expression) -> str | None:
          return None
      return from_.this.name
 
-def _check_query(ast: exp.Expression, source_is_base_table: bool) -> None:
+def _check_query(ast: exp.Expression, source_is_base_table: bool) -> Error | None:
     if not isinstance(ast, exp.Select):
-        _unsupported("PSQL_* in this kind of query")
+        return _unsupported("PSQL_* in this kind of query")
     from_ = ast.args.get("from_")
     if from_ is None or not isinstance(from_.this, exp.Table):
-        _unsupported("PSQL_* on anything other than a base table")
+        return _unsupported("PSQL_* on anything other than a base table")
     if ast.args.get("joins"):
-        _unsupported("PSQL_* in a query with joins")
+        return _unsupported("PSQL_* in a query with joins")
     if not source_is_base_table:
-        _unsupported("PSQL_* on a CTE, view or subquery")
+        return _unsupported("PSQL_* on a CTE, view or subquery")
     for e in ast.expressions:
         is_star = isinstance(e, exp.Star) or (
             isinstance(e, exp.Column) and isinstance(e.this, exp.Star)
         )
         if is_star:
-            _unsupported("SELECT * together with PSQL_*")
+            return _unsupported("SELECT * together with PSQL_*")
 
-def _check_node(node: exp.Anonymous, ast: exp.Expression) -> None:
+def _check_node(node: exp.Anonymous, ast: exp.Expression) -> Error | None:
     name = node.name.upper()
     if name not in REGISTRY:
-        _unsupported(name)
+        return _unsupported(name)
     if node.find_ancestor(exp.Select) is not ast:
-        _unsupported("PSQL_* inside a subquery")
+        return _unsupported("PSQL_* inside a subquery")
     top = node
     while top.parent is not ast:
         top = top.parent
@@ -101,29 +103,35 @@ def _check_node(node: exp.Anonymous, ast: exp.Expression) -> None:
     in_select = any(top is e for e in ast.expressions)
     in_clause = any(top is c for c in clauses if c is not None)
     if not (in_select or in_clause):
-        _unsupported("PSQL_* outside SELECT, WHERE, GROUP BY, HAVING or ORDER BY")
+       return _unsupported("PSQL_* outside SELECT, WHERE, GROUP BY, HAVING or ORDER BY")
     if name == "PSQL_PROBABILITY":
         if _split(node.expressions[0]) is None:
-            _unsupported("PSQL_PROBABILITY comparing anything other than a column to a constant number")
+            return _unsupported("PSQL_PROBABILITY comparing anything other than a column to a constant number")
     elif not isinstance(node.expressions[0], exp.Column):
-        _unsupported(f"{name} on anything other than a plain column")
+        return _unsupported(f"{name} on anything other than a plain column")
     if name in ("PSQL_LOW", "PSQL_HIGH"):
         level = node.expressions[1]
         if not isinstance(level, exp.Literal) or level.is_string:
-            _unsupported(f"{name} with a level that is not a plain number")
+            return _unsupported(f"{name} with a level that is not a plain number")
 
-def plan(ast: exp.Expression, source_is_base_table: bool) -> Plan:
+def plan(ast: exp.Expression, source_is_base_table: bool) -> Result[Plan]:
     """Decide what work the query needs, without doing any of it.
 
-    ast: a parsed query. source_is_base_table: whether the table in FROM is a
-    real table, looked up by the caller. Raises ValueError for unsupported
-    queries. Does not modify ast.
+    Returns Ok(Plan), or an Error for an unsupported query. source_is_base_table
+    is looked up by the caller. Does not modify ast.
     """
 
-    nodes = find_constructs(ast)
-    _check_query(ast, source_is_base_table)
+    found = find_constructs(ast)
+    if isinstance(found, Error):
+        return found
+    nodes = found.value
+    problem = _check_query(ast, source_is_base_table)
+    if problem is not None:
+        return problem
     for node in nodes:
-        _check_node(node, ast)
+       problem = _check_node(node, ast)
+       if problem is not None:
+           return problem
 
     by_column = {}
     for node in nodes:
@@ -131,4 +139,4 @@ def plan(ast: exp.Expression, source_is_base_table: bool) -> Plan:
 
     table = ast.args["from_"].this
     groups = tuple(Group(_target(g[0]).name, tuple(g)) for g in by_column.values())
-    return Plan(table.name, table.alias_or_name, groups)
+    return Ok(Plan(table.name, table.alias_or_name, groups))

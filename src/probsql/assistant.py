@@ -4,7 +4,8 @@ from collections.abc import Callable
 import duckdb
 from openai import OpenAI
 from sqlglot.dialects.dialect import Dialect
-from sqlglot.errors import ParseError
+from probsql.result import Error
+from probsql.for_shell import ProbSQLError
 
 from probsql.parser import find_constructs, parse_read_query
 from probsql.planner import plan, source_table_name
@@ -56,13 +57,22 @@ def openai_llm(model: str) -> LLM:
 
     return call
 
-def check_sql(sql: str, con: duckdb.DuckDBPyConnection, dialect: str | type[Dialect]) -> None:
-    """Raise if the engine would reject this query. Parses it and, if it uses a
-    construct, runs the planner's checks. The model is not run."""
-    ast = parse_read_query(sql, dialect)
-    if find_constructs(ast):
+def check_sql(sql: str, con: duckdb.DuckDBPyConnection, dialect: str | type[Dialect]) -> Error | None:
+    """Return an Error if the engine would reject this query, else None.
+    The model is not run."""
+    parsed = parse_read_query(sql, dialect)
+    if isinstance(parsed, Error):
+        return parsed
+    ast = parsed.value
+    found = find_constructs(ast)
+    if isinstance(found, Error):
+        return found
+    if found.value:
         name = source_table_name(ast)
-        plan(ast, name is not None and _is_base_table(con, name))
+        planned = plan(ast, name is not None and _is_base_table(con, name))
+        if isinstance(planned, Error):
+            return planned
+    return None
 
 def question_to_sql(question: str, con: duckdb.DuckDBPyConnection, dialect: str | type[Dialect], llm: LLM, max_retries: int = 2) -> tuple[str, str, str]:
     """Turn a question into (note, sql, after) the engine accepts. If the SQL is
@@ -75,14 +85,14 @@ def question_to_sql(question: str, con: duckdb.DuckDBPyConnection, dialect: str 
         note, sql, after = split_reply(reply)
         if sql.startswith("CANNOT_ANSWER"):
             raise CannotAnswer(sql.removeprefix("CANNOT_ANSWER").lstrip(": ").strip())
-        try:
-            check_sql(sql, con, dialect)
+        
+        problem = check_sql(sql, con, dialect)
+        if problem is None:
             return note, sql, after
-        except (ValueError, ParseError) as error:
-            if attempt >= max_retries:
-                raise
-            messages = messages + [
-                {"role": "assistant", "content": reply},
-                build_retry_message(sql, str(error)),
-            ]
-            attempt += 1
+        if attempt >= max_retries:
+            raise ProbSQLError(problem.kind, problem.message)
+        messages = messages + [
+            {"role": "assistant", "content": reply},
+            build_retry_message(sql, problem.message),
+        ]
+        attempt += 1
