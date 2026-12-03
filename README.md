@@ -1,6 +1,6 @@
 # ProbSQL
 
-Plain SQL can only query and perform computations on databases. Here, we extend SQL to jointly query and compute both from data and a type of AI model called tabular foundation models.
+Plain SQL can only query and perform computations on databases. Here, I extend SQL to jointly query and compute both from data and a type of AI model called tabular foundation models.
 
 SQL can sum, filter and join etc., but it cannot answer questions like "what is this value likely to be?". To illustrate the usefulness of such a concept, people working in medicine could query what the probability of a patient getting heart disease is based on their medical data, what their expected blood pressure would be, or the chance that their cholesterol would be above a certain number etc. You could achieve this through traditional machine learning means or using generative AI, but that involves using models outside of the SQL workflow. In addition, you risk the possibility that generative AI will [hallucinate and not get it right](https://priorlabs.ai/blog-posts/manifesto), and dedicating traditional machine learning efforts to achieve this would take a lot of effort to get right.
 
