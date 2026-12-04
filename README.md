@@ -53,11 +53,24 @@ SQL text -> parse -> find PSQL_* calls -> plan -> run the model
 
 ```bash
 pip install -e ".[ui]"
-export OPENAI_API_KEY="your-key"   # only needed for the natural language layer
+export OPENAI_API_KEY="your-key"
 streamlit run streamlit_app.py
 ```
 
-The first model use downloads the TabICL checkpoint, so it needs internet access.
+The first model use downloads the TabICL checkpoint, so it needs internet access. Change MODEL in streamlit_app.py to any model you would like to use.
+
+## Performance
+
+**The demo runs on CPU, on a small table:** The streamlit app sets `device="cpu"`. It was only tested on a 10-row table on a laptop CPU, where a query took a few seconds. probsql also operates under leave-one-out predictions, which fit the model once per row with a known value. So a table ten times larger is much more than ten times slower. Large tables on CPU are not recommended for this demo. Inference will be faster if we use k-fold cross-validation instead of leave-one-out, or we just simply run on a GPU. To try a GPU, pass a different device to the model:
+
+```python
+# let TabICL choose automatically (CUDA, then XPU, then MPS, then CPU)
+Engine(con=con, model_factory=lambda: TabICLModel(device=None))
+```
+```python
+# or request an NVIDIA GPU explicitly
+Engine(con=con, model_factory=lambda: TabICLModel(device="cuda"))
+```
 
 ## Some technologies used
 - sqlglot
