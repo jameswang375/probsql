@@ -3,7 +3,7 @@ from collections.abc import Callable
 
 import duckdb
 from openai import OpenAI
-from sqlglot.dialects.dialect import Dialect
+from probsql.dialect import ProbSQL
 from probsql.result import Error
 from probsql.for_shell import ProbSQLError
 
@@ -57,10 +57,10 @@ def openai_llm(model: str) -> LLM:
 
     return call
 
-def check_sql(sql: str, con: duckdb.DuckDBPyConnection, dialect: str | type[Dialect]) -> Error | None:
+def check_sql(sql: str, con: duckdb.DuckDBPyConnection) -> Error | None:
     """Return an Error if the engine would reject this query, else None.
     The model is not run."""
-    parsed = parse_read_query(sql, dialect)
+    parsed = parse_read_query(sql, ProbSQL)
     if isinstance(parsed, Error):
         return parsed
     ast = parsed.value
@@ -74,7 +74,7 @@ def check_sql(sql: str, con: duckdb.DuckDBPyConnection, dialect: str | type[Dial
             return planned
     return None
 
-def question_to_sql(question: str, con: duckdb.DuckDBPyConnection, dialect: str | type[Dialect], llm: LLM, max_retries: int = 2) -> tuple[str, str, str]:
+def question_to_sql(question: str, con: duckdb.DuckDBPyConnection, llm: LLM, max_retries: int = 2) -> tuple[str, str, str]:
     """Turn a question into (note, sql, after) the engine accepts. If the SQL is
     rejected, the error is sent back to the model, up to max_retries times, and
     then the last error is raised. Raises CannotAnswer if the model gives up."""
@@ -86,7 +86,7 @@ def question_to_sql(question: str, con: duckdb.DuckDBPyConnection, dialect: str 
         if sql.startswith("CANNOT_ANSWER"):
             raise CannotAnswer(sql.removeprefix("CANNOT_ANSWER").lstrip(": ").strip())
         
-        problem = check_sql(sql, con, dialect)
+        problem = check_sql(sql, con)
         if problem is None:
             return note, sql, after
         if attempt >= max_retries:

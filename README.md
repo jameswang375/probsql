@@ -75,6 +75,6 @@ Engine(con=con, model_factory=lambda: TabICLModel(device="cuda"))
 ## Some technologies used
 - sqlglot
 - TabICL (tabular foundation model)
-- gpt-5-mini (OpenAI API)
+- gpt-5.4 (OpenAI API)
 - Polars and Pandas (DataFrames)
 - DuckDB database

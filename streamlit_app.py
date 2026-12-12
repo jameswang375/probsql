@@ -3,11 +3,10 @@ import polars as pl
 import streamlit as st
 
 from probsql.assistant import CannotAnswer, LLM, openai_llm, question_to_sql
-from probsql.dialect import ProbSQL
 from probsql.engine import Engine
 from probsql.models.tabicl import TabICLModel
 
-MODEL = "gpt-5-mini"  # change to any model your key can use
+MODEL = "gpt-5.4"  # change to any model your key can use
 
 
 @st.cache_resource
@@ -32,7 +31,7 @@ def load_llm() -> LLM:
 
 def answer(question: str, engine: Engine, llm: LLM) -> dict:
     try:
-        note, sql, after = question_to_sql(question, engine.con, ProbSQL, llm)
+        note, sql, after = question_to_sql(question, engine.con, llm)
     except CannotAnswer as reason:
         return {"note": None, "sql": None, "table": None, "after": None, "message": f"Cannot answer: {reason}"}
     except Exception as error:
