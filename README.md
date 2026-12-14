@@ -4,7 +4,7 @@ Plain SQL can only query and perform computations on databases. Here, I extend S
 
 SQL can sum, filter and join etc., but it cannot answer questions like "what is this value likely to be?". To illustrate the usefulness of such a concept, people working in medicine could query what the probability of a patient getting heart disease is based on their medical data, what their expected blood pressure would be, or the chance that their cholesterol would be above a certain number etc. You could achieve this through traditional machine learning means or using generative AI, but that involves using models outside of the SQL workflow. In addition, you risk the possibility that generative AI will [hallucinate and not get it right](https://priorlabs.ai/blog-posts/manifesto), and dedicating traditional machine learning efforts to achieve this would take a lot of effort to get right.
 
-ProbSQL dialect enables probabilistic querying by extending SQL with a few probabilistic keywords. A query can ask for a prediction, a range around it, or the chance that a value is above a threshold. The answers come back as ordinary columns, so filtering, sorting and grouping are all valid. This allows users to utilize these new functionalities generally only achievable through AI/Bayesian methods, purely by writing SQL. The underlying AI engine that makes this possible are tabular foundation models, which are designed for structured data. In short, think of them as GPTs for tables (although they aren't LLMs, but they are transfomer-based with neural nets/attention and such). 
+ProbSQL dialect enables probabilistic querying by extending SQL with a few probabilistic keywords. A query can ask for a prediction, a range around it, or the chance that a value is above a threshold. The answers come back as ordinary columns, so filtering, sorting and grouping are all valid. This allows users to utilize these new functionalities generally only achievable through AI/Bayesian methods, purely by writing SQL. The underlying AI engine that makes this possible are tabular foundation models, which are designed for structured data. In short, think of them as LLMs designed for tables (although they aren't LLMs, but they are transfomer-based with neural nets/attention and such). 
 
 ```sql
 SELECT home_id,
@@ -38,14 +38,14 @@ They can be used in `SELECT`, `WHERE`, `GROUP BY`, `HAVING` and `ORDER BY`. `PRO
 
 
 Workflow:
-question (optional) -> LLM writes SQL
+question (optional) -> LLM writes SQL ->
 SQL text -> parse -> find PSQL_* calls -> plan -> run the model
          -> turn the grid into columns -> rewrite the query -> DuckDB runs plain SQL
 
 
 ## Design decisions
 
-**Functional core, imperative shell.** Decisions are made in pure functions that take plain data and return plain data. Side effects sit at the edge: reading tables from DuckDB, calling TabICL, registering tables, and calling the LLM. For example, whether the query's table is a real table is looked up by the shell and passed into `plan` as a plain boolean, so `plan` never touches the database. This keeps the logic easy to read on its own and means changes are confined to one function, an important benefit from functional programming.
+**Functional core, imperative shell.** Decisions are made in pure functions that take plain data and return plain data. Side effects sit at the edge: reading tables from DuckDB, calling TabICL, registering tables, and calling the LLM. This keeps the logic easy to read on its own and means changes are confined to one function, an important benefit from functional programming.
 
 **A swappable model interface.** `PredictiveModel` defines what any backend must do: take rows with known values, and return a quantile grid for new rows. The base class checks inputs and outputs (shape, finite values, sorted rows, matching columns), so every backend gets the same checks.
 
@@ -61,7 +61,7 @@ The first model use downloads the TabICL checkpoint, so it needs internet access
 
 ## Performance
 
-**The demo runs on CPU, on a small table:** The streamlit app sets `device="cpu"`. It was only tested on a 10-row table on a laptop CPU, where a query took a few seconds. probsql also operates under leave-one-out predictions, which fit the model once per row with a known value. So a table ten times larger is much more than ten times slower. Large tables on CPU are not recommended for this demo. Inference will be faster if we use k-fold cross-validation instead of leave-one-out, or we just simply run on a GPU. To try a GPU, pass a different device to the model:
+**The demo runs on CPU, on a small table:** The streamlit app sets `device="cpu"`. It was only tested on a 10-row table on a laptop CPU, where a query took a few seconds. probsql also operates under leave-one-out predictions, which fit the model once per row with a known value. Large tables on CPU are not recommended for this demo. Inference will be faster if we use a different method, or we just simply run on a GPU. To try a GPU, pass a different device to the model:
 
 ```python
 # let TabICL choose automatically (CUDA, then XPU, then MPS, then CPU)
