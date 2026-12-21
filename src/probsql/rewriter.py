@@ -6,11 +6,10 @@ import duckdb
 from sqlglot import exp
 from probsql import constructs
 from probsql.parser import find_constructs
-from probsql.planner import _split, plan, source_table_name
+from probsql.planner import _split, plan, source_table_name, Group, Plan
 from probsql.context import choose_columns, fit_plan, split_rows
 from numpy.typing import NDArray
 from probsql.models.base import ModelFactory
-from probsql.planner import Group, Plan
 from probsql.result import Error, Ok, Result
 from probsql.for_shell import unwrap
 

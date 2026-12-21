@@ -26,14 +26,14 @@ class PredictiveModel(ABC):
     """
 
     def __init__(self, levels: Sequence[float] = DEFAULT_LEVELS, seed: int = 0) -> None:
-        levels = np.asarray(levels, dtype=float)
-        if levels.ndim != 1 or len(levels) == 0:
+        levels_array = np.asarray(levels, dtype=float)
+        if levels_array.ndim != 1 or len(levels_array) == 0:
             raise ValueError("levels must be a non-empty 1-D sequence")
-        if np.any(levels <= 0) or np.any(levels >= 1):
+        if np.any(levels_array <= 0) or np.any(levels_array >= 1):
             raise ValueError("levels must be strictly between 0 and 1")
-        if np.any(np.diff(levels) <= 0):
+        if np.any(np.diff(levels_array) <= 0):
             raise ValueError("levels must be strictly increasing")
-        self.levels = levels
+        self.levels = levels_array
         self.seed = seed
         self._columns = None  # set by fit() once fitting succeeds
 
