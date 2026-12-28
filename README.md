@@ -1,10 +1,10 @@
-# ProbSQL
+# Extending SQL with Probabilistic Queries
 
 Plain SQL can only query and perform computations on databases. Here, we extend SQL to jointly query and compute both from databases and a type of AI model called tabular foundation models.
 
 SQL can sum, filter and join etc., but it cannot answer questions like "what is this value likely to be?". To illustrate the usefulness of such a concept, people working in medicine could query what the probability of a patient getting heart disease is based on their medical data, what their expected blood pressure would be, or the chance that their cholesterol would be above a certain number etc. You could achieve this through traditional machine learning means or using generative AI, but that involves using models outside of the SQL workflow. Additionally, you risk the possibility that generative AI will [hallucinate and not get it right](https://priorlabs.ai/blog-posts/manifesto), and dedicating traditional machine learning efforts to achieve this functionality would take a lot of effort to get right.
 
-ProbSQL dialect enables probabilistic querying by extending SQL with a few probabilistic keywords. A query can ask for a prediction, a range around it, or the chance that a value is above a threshold. The answers come back as ordinary columns, so filtering, sorting and grouping are all valid. This allows users to utilize these new functionalities generally only achievable through AI/Bayesian methods, purely by writing SQL. The underlying AI engine that makes this possible are tabular foundation models, which are designed for structured data. In short, think of them as LLMs designed for tables (although they aren't LLMs, but they are transfomer-based with neural nets/attention and such). 
+This project enables probabilistic querying by extending SQL with a few probabilistic keywords. A query can ask for a prediction, a range around it, or the chance that a value is above a threshold. The answers come back as ordinary columns, so filtering, sorting and grouping are all valid. This allows users to utilize these new functionalities generally only achievable through AI/Bayesian methods, purely by writing SQL. The underlying AI engine that makes this possible are tabular foundation models, which are designed for structured data. In short, think of them as LLMs designed for tables (although they aren't LLMs, but they are transfomer-based with neural nets/attention and such). 
 
 ```sql
 SELECT home_id,
@@ -63,7 +63,7 @@ The first model use downloads the TabICL checkpoint, so it needs internet access
 
 ## Performance
 
-**The demo runs on CPU, on a small table:** The streamlit app sets `device="cpu"`. It was only tested on a 10-row table on a laptop CPU, where a query took a few seconds. probsql also operates under leave-one-out predictions, which fit the model once per row with a known value. Large tables on CPU are not recommended for this demo. Inference will be faster if we use a different method, or we just simply run on a GPU. To try a GPU, pass a different device to the model:
+**The demo runs on CPU, on a small table:** The streamlit app sets `device="cpu"`. It was only tested on a 10-row table on a laptop CPU, where a query took a few seconds. This project also operates under leave-one-out predictions, which fit the model once per row with a known value. Large tables on CPU are not recommended for this demo. Inference will be faster if we use a different method, or we just simply run on a GPU. To try a GPU, pass a different device to the model:
 
 ```python
 # let TabICL choose automatically (CUDA, then XPU, then MPS, then CPU)
